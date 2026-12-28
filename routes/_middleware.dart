@@ -8,6 +8,7 @@ import 'package:fit_prep_backend/middleware/cors_middleware.dart';
 import 'package:fit_prep_backend/repositories/plan_repository.dart';
 import 'package:fit_prep_backend/repositories/postgres_plan_repository.dart';
 import 'package:fit_prep_backend/repositories/postgres_user_repository.dart';
+import 'package:fit_prep_backend/repositories/refresh_session_repository.dart';
 import 'package:fit_prep_backend/repositories/user_repository.dart';
 import 'package:fit_prep_backend/services/auth_service.dart';
 import 'package:fit_prep_backend/services/fitness_preset_service.dart';
@@ -31,6 +32,9 @@ final AuthService _authService = AuthService(
   userRepository: _userRepository,
   passwordHasher: const BCryptPasswordHasher(),
   jwtService: _jwtService,
+  refreshSessions: _database == null
+      ? InMemoryRefreshSessionRepository()
+      : PostgresRefreshSessionRepository(_database!),
 );
 final PlanService _planService = PlanService(
   planRepository: _planRepository,

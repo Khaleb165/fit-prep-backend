@@ -53,6 +53,68 @@ void main() {
     expect(result.user.username, 'caleb');
   });
 
+  test(
+    'refresh tokens rotate atomically and logout revokes the session',
+    () async {
+      final auth = await authService.register(
+        username: 'rotate',
+        email: 'rotate@example.com',
+        password: 'secret1',
+      );
+      final results = await Future.wait(
+        List.generate(2, (_) async {
+          try {
+            return await authService.refresh(auth.refreshToken);
+          } on AuthServiceException {
+            return null;
+          }
+        }),
+      );
+      final rotated = results.whereType<AuthResult>().single;
+      expect(rotated.refreshToken, isNot(auth.refreshToken));
+      expect(rotated.token, isNotEmpty);
+      await authService.revokeRefreshToken(rotated.refreshToken);
+      await expectLater(
+        authService.refresh(rotated.refreshToken),
+        throwsA(isA<AuthServiceException>()),
+      );
+    },
+  );
+
+  test('logout racing a rotation revokes its replacement', () async {
+    final auth = await authService.register(
+      username: 'race',
+      email: 'race@example.com',
+      password: 'secret1',
+    );
+    final rotated = await authService.refresh(auth.refreshToken);
+    await authService.revokeRefreshToken(auth.refreshToken);
+    await expectLater(
+      authService.refresh(rotated.refreshToken),
+      throwsA(isA<AuthServiceException>()),
+    );
+  });
+
+  test('refresh session expires 30 days after sign in', () async {
+    var now = DateTime.utc(2026);
+    final service = AuthService(
+      userRepository: InMemoryUserRepository(),
+      passwordHasher: const BCryptPasswordHasher(logRounds: 4),
+      jwtService: const JwtService(config: JwtConfig(secret: 'test-secret')),
+      clock: () => now,
+    );
+    final auth = await service.register(
+      username: 'expiry',
+      email: 'expiry@example.com',
+      password: 'secret1',
+    );
+    now = now.add(const Duration(days: 30));
+    await expectLater(
+      service.refresh(auth.refreshToken),
+      throwsA(isA<AuthServiceException>()),
+    );
+  });
+
   test('register rejects duplicate usernames', () async {
     await authService.register(
       username: 'caleb',

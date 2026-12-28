@@ -7,6 +7,38 @@ servers:
   - url: https://fit-prep-backend.onrender.com
   # - url: http://localhost:8080
 paths:
+  /auth/refresh:
+    post:
+      summary: Rotate a refresh token and obtain a new token pair
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New token pair. The supplied refresh token is invalidated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Refresh token is invalid, expired, or already used.
+  /auth/logout:
+    post:
+      summary: Revoke a refresh session
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Session revoked or already absent.
   /auth/login:
     post:
       summary: Login a user
@@ -213,6 +245,12 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
     LoginRequest:
       type: object
       required:
@@ -259,6 +297,9 @@ components:
           $ref: "#/components/schemas/User"
         token:
           type: string
+        refresh_token:
+          type: string
+          description: Opaque rotating refresh token, expires 30 days after login.
         token_type:
           type: string
           example: Bearer

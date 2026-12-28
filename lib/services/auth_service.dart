@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 import 'package:fit_prep_backend/models/user.dart';
+import 'package:fit_prep_backend/repositories/refresh_session_repository.dart';
 import 'package:fit_prep_backend/repositories/user_repository.dart';
 import 'package:fit_prep_backend/utils/hashing.dart';
 import 'package:fit_prep_backend/utils/jwt.dart';
@@ -10,15 +15,21 @@ class AuthService {
     required PasswordHasher passwordHasher,
     required JwtService jwtService,
     Uuid? uuid,
+    RefreshSessionRepository? refreshSessions,
+    DateTime Function()? clock,
   }) : _userRepository = userRepository,
        _passwordHasher = passwordHasher,
        _jwtService = jwtService,
+       _refreshSessions = refreshSessions ?? InMemoryRefreshSessionRepository(),
+       _clock = clock ?? DateTime.now,
        _uuid = uuid ?? const Uuid();
 
   final UserRepository _userRepository;
   final PasswordHasher _passwordHasher;
   final JwtService _jwtService;
   final Uuid _uuid;
+  final RefreshSessionRepository _refreshSessions;
+  final DateTime Function() _clock;
 
   Future<AuthResult> register({
     required String username,
@@ -101,13 +112,61 @@ class AuthService {
     return _userRepository.findById(claims.userId);
   }
 
-  AuthResult _authResultFor(User user) {
+  Future<AuthResult> _authResultFor(User user) async {
+    final refreshToken = _newRefreshToken();
+    await _refreshSessions.create(
+      _hash(refreshToken),
+      user.id,
+      _clock().toUtc().add(const Duration(days: 30)),
+    );
     return AuthResult(
       user: user,
       token: _jwtService.createToken(user),
       expiresInSeconds: _jwtService.expiresIn.inSeconds,
+      refreshToken: refreshToken,
     );
   }
+
+  Future<AuthResult> refresh(String refreshToken) async {
+    if (refreshToken.isEmpty) {
+      throw const AuthServiceException(
+        code: AuthErrorCode.unauthorized,
+        message: 'Invalid or expired refresh token.',
+      );
+    }
+    final next = _newRefreshToken();
+    final userId = await _refreshSessions.rotate(
+      _hash(refreshToken),
+      _hash(next),
+      _clock().toUtc(),
+    );
+    final user = userId == null ? null : await _userRepository.findById(userId);
+    if (user == null) {
+      throw const AuthServiceException(
+        code: AuthErrorCode.unauthorized,
+        message: 'Invalid or expired refresh token.',
+      );
+    }
+    return AuthResult(
+      user: user,
+      token: _jwtService.createToken(user),
+      refreshToken: next,
+      expiresInSeconds: _jwtService.expiresIn.inSeconds,
+    );
+  }
+
+  Future<void> revokeRefreshToken(String token) async {
+    if (token.isNotEmpty) await _refreshSessions.revoke(_hash(token));
+  }
+
+  String _newRefreshToken() {
+    final random = Random.secure();
+    return base64Url
+        .encode(List<int>.generate(32, (_) => random.nextInt(256)))
+        .replaceAll('=', '');
+  }
+
+  String _hash(String value) => sha256.convert(utf8.encode(value)).toString();
 
   void _validateRegisterInput({
     required String username,
@@ -159,11 +218,13 @@ class AuthResult {
     required this.user,
     required this.token,
     required this.expiresInSeconds,
+    required this.refreshToken,
   });
 
   final User user;
   final String token;
   final int expiresInSeconds;
+  final String refreshToken;
 }
 
 class AuthServiceException implements Exception {

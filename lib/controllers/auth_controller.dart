@@ -88,6 +88,49 @@ class AuthController {
     return Response.json(body: {'user': user.toJson()});
   }
 
+  Future<Response> refresh(RequestContext context) async {
+    if (context.request.method != HttpMethod.post) {
+      return methodNotAllowed(['POST']);
+    }
+    try {
+      final body = await readJsonObject(context);
+      final result = await context.read<AuthService>().refresh(
+        _stringValue(body, 'refresh_token'),
+      );
+      return Response.json(
+        body: _authBody(message: 'Session refreshed.', result: result),
+      );
+    } on FormatException {
+      return jsonError(
+        message: 'Request body must be a JSON object.',
+        statusCode: HttpStatus.badRequest,
+      );
+    } on AuthServiceException catch (error) {
+      return jsonError(
+        message: error.message,
+        statusCode: _statusCodeFor(error.code),
+      );
+    }
+  }
+
+  Future<Response> logout(RequestContext context) async {
+    if (context.request.method != HttpMethod.post) {
+      return methodNotAllowed(['POST']);
+    }
+    try {
+      final body = await readJsonObject(context);
+      await context.read<AuthService>().revokeRefreshToken(
+        _stringValue(body, 'refresh_token'),
+      );
+      return Response.json(body: {'message': 'Session revoked.'});
+    } on FormatException {
+      return jsonError(
+        message: 'Request body must be a JSON object.',
+        statusCode: HttpStatus.badRequest,
+      );
+    }
+  }
+
   Map<String, Object?> _authBody({
     required String message,
     required AuthResult result,
@@ -96,6 +139,7 @@ class AuthController {
       'message': message,
       'user': result.user.toJson(),
       'token': result.token,
+      'refresh_token': result.refreshToken,
       'token_type': 'Bearer',
       'expires_in': result.expiresInSeconds,
     };

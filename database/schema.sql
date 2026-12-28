@@ -17,6 +17,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx
   ON users (lower(email));
 
+CREATE TABLE IF NOT EXISTS refresh_sessions (
+  token_hash TEXT PRIMARY KEY,
+  previous_hash TEXT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refresh_sessions_user_id_idx ON refresh_sessions (user_id);
+
 CREATE TABLE IF NOT EXISTS plans (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

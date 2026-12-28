@@ -31,7 +31,7 @@ cp .env.example .env
 dart run bin/migrate.dart
 ```
 
-In a deployed environment, set `DATABASE_URL`. Set
+In a deployed environment, set `DATABASE_URL_PROD`. Set
 `DATABASE_AUTO_MIGRATE=true` if the server should apply the idempotent schema
 on startup; the Docker image includes the schema file for this purpose.
 
@@ -69,6 +69,19 @@ Body:
 ### `GET /auth/me`
 
 Requires `Authorization: Bearer <token>`.
+
+Login and registration return an access token and a `refresh_token`. POST the
+refresh token as JSON to `/auth/refresh` to rotate it and receive a new pair.
+Refresh sessions expire 30 days after login; a used token cannot refresh again.
+POST the refresh token to `/auth/logout` to revoke its session. Access tokens
+already issued remain valid until their normal expiry. If logout happens while
+offline, local credentials are cleared but server revocation cannot be confirmed.
+A lost refresh response can require signing in again; clients must not retry
+refresh automatically.
+
+Apply the updated `database/schema.sql` before deploying this backend when
+automatic migration is disabled. Deploy the backend before the updated app.
+Existing app sessions must sign in again to obtain a refresh token.
 
 
 ## Phase 2
